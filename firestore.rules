@@ -1,0 +1,688 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // === Helper Primitives ===
+    function incoming() { return request.resource.data; }
+    function existing() { return resource.data; }
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+    function isSignedIn() {
+      return request.auth != null && request.auth.token.email_verified == true;
+    }
+    function isBootstrappedAdmin() {
+      return isSignedIn() && request.auth.token.email.lower() == 'ami.trpl2025@idn.ac.id';
+    }
+    function userDocPath() {
+      return /databases/$(database)/documents/users/$(request.auth.uid);
+    }
+    function hasUserDoc() {
+      return isSignedIn() && exists(userDocPath());
+    }
+    function myRole() {
+      return get(userDocPath()).data.role;
+    }
+    function isSuperAdmin() {
+      return isBootstrappedAdmin()
+        || (isSignedIn() && exists(/databases/$(database)/documents/admins/$(request.auth.uid)))
+        || (hasUserDoc() && myRole() == 'super_admin' && get(userDocPath()).data.isActive == true);
+    }
+    function isStaff() {
+      return isSuperAdmin() || (hasUserDoc() && get(userDocPath()).data.isActive == true && myRole() in [
+        'petugas_paket', 'petugas_gudang', 'kurir', 'pengurus_asrama', 'pimpinan'
+      ]);
+    }
+    function isPackageManager() {
+      return isSuperAdmin() || (hasUserDoc() && get(userDocPath()).data.isActive == true && myRole() in [
+        'petugas_paket', 'kurir', 'pengurus_asrama'
+      ]);
+    }
+    function isWarehouseStaff() {
+      return isSuperAdmin() || (hasUserDoc() && get(userDocPath()).data.isActive == true && myRole() == 'petugas_gudang');
+    }
+    function isApprover() {
+      return isSuperAdmin() || (hasUserDoc() && get(userDocPath()).data.isActive == true && myRole() == 'pimpinan');
+    }
+    function isReqStr(data, k, minLen, maxLen) {
+      return k in data && data[k] is string && data[k].size() >= minLen && data[k].size() <= maxLen;
+    }
+    function isOptStr(data, k, maxLen) {
+      return !(k in data) || data[k] == null || (data[k] is string && data[k].size() <= maxLen);
+    }
+
+    // === Validation Blueprints ===
+    function isValidUser(d) {
+      return d.keys().hasAll(['uid', 'email', 'fullName', 'role', 'isActive', 'createdAt', 'updatedAt'])
+        && d.keys().hasOnly(['uid', 'email', 'fullName', 'phone', 'role', 'dormitoryId', 'unitId', 'isActive', 'createdAt', 'updatedAt'])
+        && isValidId(d.uid)
+        && isReqStr(d, 'email', 3, 160)
+        && isReqStr(d, 'fullName', 2, 120)
+        && isOptStr(d, 'phone', 32)
+        && d.role in ['super_admin', 'petugas_paket', 'petugas_gudang', 'kurir', 'pengurus_asrama', 'santri_ortu', 'pimpinan']
+        && isOptStr(d, 'dormitoryId', 128)
+        && isOptStr(d, 'unitId', 128)
+        && d.isActive is bool
+        && d.createdAt is timestamp
+        && d.updatedAt is timestamp;
+    }
+
+    function isValidStudent(d) {
+      return d.keys().hasAll(['nis', 'fullName', 'gender', 'grade', 'dormitoryName', 'roomName', 'parentName', 'parentPhone', 'status', 'createdAt', 'updatedAt'])
+        && d.keys().hasOnly(['nis', 'fullName', 'gender', 'grade', 'dormitoryId', 'dormitoryName', 'roomId', 'roomName', 'parentName', 'parentPhone', 'ownerUid', 'status', 'createdAt', 'updatedAt'])
+        && isReqStr(d, 'nis', 2, 32)
+        && isReqStr(d, 'fullName', 2, 120)
+        && d.gender in ['Putra', 'Putri']
+        && isReqStr(d, 'grade', 1, 64)
+        && isOptStr(d, 'dormitoryId', 128)
+        && isReqStr(d, 'dormitoryName', 1, 80)
+        && isOptStr(d, 'roomId', 128)
+        && isReqStr(d, 'roomName', 1, 80)
+        && isReqStr(d, 'parentName', 1, 120)
+        && isReqStr(d, 'parentPhone', 1, 32)
+        && isOptStr(d, 'ownerUid', 128)
+        && d.status in ['Aktif', 'Cuti', 'Alumni', 'Arsip']
+        && d.createdAt is timestamp
+        && d.updatedAt is timestamp;
+    }
+
+    function isValidMasterRef(d) {
+      return d.keys().hasAll(['code', 'name', 'isActive', 'createdAt'])
+        && d.keys().hasOnly(['code', 'name', 'description', 'isActive', 'meta1', 'meta2', 'meta3', 'createdAt'])
+        && isReqStr(d, 'code', 1, 48)
+        && isReqStr(d, 'name', 1, 120)
+        && isOptStr(d, 'description', 300)
+        && isOptStr(d, 'meta1', 120)
+        && isOptStr(d, 'meta2', 120)
+        && isOptStr(d, 'meta3', 120)
+        && d.isActive is bool
+        && d.createdAt is timestamp;
+    }
+
+    function isValidPackage(d) {
+      return d.keys().hasAll([
+        'packageNumber', 'qrToken', 'trackingNumber', 'courierName', 'senderName',
+        'studentId', 'studentNis', 'studentName', 'dormitoryName', 'roomName',
+        'packageType', 'condition', 'storageLocationCode', 'status', 'pickupPin',
+        'receivedByUid', 'receivedByName', 'receivedAt', 'isTerminal', 'createdAt', 'updatedAt'
+      ])
+        && d.keys().hasOnly([
+          'packageNumber', 'qrToken', 'trackingNumber', 'courierName', 'senderName', 'senderPhone',
+          'studentId', 'studentNis', 'studentName', 'studentOwnerUid', 'dormitoryName', 'roomName',
+          'packageType', 'contentsNote', 'condition', 'conditionNotes', 'storageLocationCode',
+          'status', 'pickupPin', 'receivedByUid', 'receivedByName', 'receivedAt',
+          'handoverMethod', 'handoverRecipientName', 'handoverByName', 'handoverNote', 'handoverAt',
+          'isTerminal', 'createdAt', 'updatedAt'
+        ])
+        && isReqStr(d, 'packageNumber', 4, 40)
+        && isReqStr(d, 'qrToken', 6, 80)
+        && isReqStr(d, 'trackingNumber', 1, 80)
+        && isReqStr(d, 'courierName', 1, 80)
+        && isReqStr(d, 'senderName', 1, 120)
+        && isOptStr(d, 'senderPhone', 32)
+        && isValidId(d.studentId)
+        && isReqStr(d, 'studentNis', 1, 32)
+        && isReqStr(d, 'studentName', 1, 120)
+        && isOptStr(d, 'studentOwnerUid', 128)
+        && isReqStr(d, 'dormitoryName', 1, 80)
+        && isReqStr(d, 'roomName', 1, 80)
+        && isReqStr(d, 'packageType', 1, 80)
+        && isOptStr(d, 'contentsNote', 400)
+        && d.condition in ['Baik', 'Kemasan Rusak', 'Kemasan Terbuka', 'Basah', 'Penyok', 'Memerlukan Pemeriksaan', 'Kondisi Lainnya']
+        && isOptStr(d, 'conditionNotes', 400)
+        && isReqStr(d, 'storageLocationCode', 1, 48)
+        && d.status in [
+          'Paket Diterima', 'Menunggu Identifikasi', 'Terverifikasi', 'Disimpan di Gudang Paket',
+          'Menunggu Pengambilan', 'Siap Diserahkan', 'Sedang Didistribusikan', 'Diterima Santri',
+          'Paket Selesai', 'Paket Bermasalah', 'Paket Ditolak', 'Paket Dikembalikan',
+          'Paket Tidak Diketahui Penerimanya'
+        ]
+        && isReqStr(d, 'pickupPin', 4, 12)
+        && isValidId(d.receivedByUid)
+        && isReqStr(d, 'receivedByName', 1, 120)
+        && d.receivedAt is timestamp
+        && isOptStr(d, 'handoverMethod', 80)
+        && isOptStr(d, 'handoverRecipientName', 120)
+        && isOptStr(d, 'handoverByName', 120)
+        && isOptStr(d, 'handoverNote', 300)
+        && (!('handoverAt' in d) || d.handoverAt == null || d.handoverAt is timestamp)
+        && d.isTerminal is bool
+        && d.createdAt is timestamp
+        && d.updatedAt is timestamp;
+    }
+
+    function isValidPackageUpdate(d) {
+      return d.status in [
+          'Paket Diterima', 'Menunggu Identifikasi', 'Terverifikasi', 'Disimpan di Gudang Paket',
+          'Menunggu Pengambilan', 'Siap Diserahkan', 'Sedang Didistribusikan', 'Diterima Santri',
+          'Paket Selesai', 'Paket Bermasalah', 'Paket Ditolak', 'Paket Dikembalikan',
+          'Paket Tidak Diketahui Penerimanya'
+        ]
+        && isReqStr(d, 'storageLocationCode', 1, 48)
+        && (!('condition' in d) || d.condition in ['Baik', 'Kemasan Rusak', 'Kemasan Terbuka', 'Basah', 'Penyok', 'Memerlukan Pemeriksaan', 'Kondisi Lainnya'])
+        && isOptStr(d, 'conditionNotes', 400)
+        && isOptStr(d, 'handoverMethod', 80)
+        && isOptStr(d, 'handoverRecipientName', 120)
+        && isOptStr(d, 'handoverByName', 120)
+        && isOptStr(d, 'handoverNote', 300)
+        && (!('handoverAt' in d) || d.handoverAt == null || d.handoverAt is timestamp)
+        && d.isTerminal is bool
+        && d.updatedAt is timestamp;
+    }
+
+    function isValidHistory(d) {
+      return d.keys().hasAll(['previousStatus', 'newStatus', 'actionType', 'locationCode', 'note', 'actorUid', 'actorName', 'createdAt'])
+        && d.keys().hasOnly(['previousStatus', 'newStatus', 'actionType', 'locationCode', 'note', 'actorUid', 'actorName', 'createdAt'])
+        && isReqStr(d, 'previousStatus', 1, 64)
+        && isReqStr(d, 'newStatus', 1, 64)
+        && isReqStr(d, 'actionType', 1, 64)
+        && isReqStr(d, 'locationCode', 1, 48)
+        && isReqStr(d, 'note', 0, 400)
+        && isValidId(d.actorUid)
+        && isReqStr(d, 'actorName', 1, 120)
+        && d.createdAt is timestamp;
+    }
+
+    function isValidOutgoing(d) {
+      return d.keys().hasAll([
+        'packageNumber', 'senderName', 'recipientName', 'destinationAddress', 'recipientPhone',
+        'courierName', 'trackingNumber', 'category', 'shippingDate', 'shippingCost',
+        'status', 'officerName', 'createdByUid', 'createdAt', 'updatedAt'
+      ])
+        && d.keys().hasOnly([
+          'packageNumber', 'senderName', 'recipientName', 'destinationAddress', 'recipientPhone',
+          'courierName', 'trackingNumber', 'category', 'shippingDate', 'shippingCost',
+          'status', 'officerName', 'note', 'createdByUid', 'createdAt', 'updatedAt'
+        ])
+        && isReqStr(d, 'packageNumber', 4, 40)
+        && isReqStr(d, 'senderName', 1, 120)
+        && isReqStr(d, 'recipientName', 1, 120)
+        && isReqStr(d, 'destinationAddress', 3, 300)
+        && isReqStr(d, 'recipientPhone', 3, 32)
+        && isReqStr(d, 'courierName', 1, 80)
+        && isReqStr(d, 'trackingNumber', 0, 80)
+        && isReqStr(d, 'category', 1, 80)
+        && isReqStr(d, 'shippingDate', 4, 32)
+        && d.shippingCost is number && d.shippingCost >= 0
+        && d.status in ['Draft', 'Menunggu Persetujuan', 'Siap Dikirim', 'Dalam Pengiriman', 'Diterima', 'Gagal Dikirim', 'Dibatalkan']
+        && isReqStr(d, 'officerName', 1, 120)
+        && isOptStr(d, 'note', 400)
+        && isValidId(d.createdByUid)
+        && d.createdAt is timestamp
+        && d.updatedAt is timestamp;
+    }
+
+    function isValidInventoryItem(d) {
+      return d.keys().hasAll(['code', 'name', 'category', 'unit', 'stockQty', 'minStock', 'warehouseLocationCode', 'unitPrice', 'supplierName', 'status', 'createdAt', 'updatedAt'])
+        && d.keys().hasOnly(['code', 'name', 'category', 'unit', 'stockQty', 'minStock', 'warehouseLocationCode', 'unitPrice', 'supplierName', 'status', 'createdAt', 'updatedAt'])
+        && isReqStr(d, 'code', 1, 40)
+        && isReqStr(d, 'name', 1, 120)
+        && isReqStr(d, 'category', 1, 80)
+        && isReqStr(d, 'unit', 1, 32)
+        && d.stockQty is number && d.stockQty >= 0
+        && d.minStock is number && d.minStock >= 0
+        && isReqStr(d, 'warehouseLocationCode', 1, 48)
+        && d.unitPrice is number && d.unitPrice >= 0
+        && isReqStr(d, 'supplierName', 0, 120)
+        && d.status in ['Aktif', 'Nonaktif']
+        && d.createdAt is timestamp
+        && d.updatedAt is timestamp;
+    }
+
+    function isValidInventoryTx(d) {
+      return d.keys().hasAll(['itemId', 'itemCode', 'itemName', 'type', 'qtyDelta', 'qtyBefore', 'qtyAfter', 'referenceCode', 'note', 'actorUid', 'actorName', 'createdAt'])
+        && d.keys().hasOnly(['itemId', 'itemCode', 'itemName', 'type', 'qtyDelta', 'qtyBefore', 'qtyAfter', 'referenceCode', 'note', 'actorUid', 'actorName', 'createdAt'])
+        && isValidId(d.itemId)
+        && isReqStr(d, 'itemCode', 1, 40)
+        && isReqStr(d, 'itemName', 1, 120)
+        && d.type in ['MASUK', 'KELUAR', 'TRANSFER', 'PENYESUAIAN', 'OPNAME']
+        && d.qtyDelta is number
+        && d.qtyBefore is number && d.qtyBefore >= 0
+        && d.qtyAfter is number && d.qtyAfter >= 0
+        && isReqStr(d, 'referenceCode', 1, 64)
+        && isReqStr(d, 'note', 0, 300)
+        && isValidId(d.actorUid)
+        && isReqStr(d, 'actorName', 1, 120)
+        && d.createdAt is timestamp;
+    }
+
+    function isValidDistRequest(d) {
+      return d.keys().hasAll(['requestNumber', 'unitName', 'requesterUid', 'requesterName', 'itemId', 'itemCode', 'itemName', 'quantity', 'unit', 'priority', 'reason', 'status', 'createdAt', 'updatedAt'])
+        && d.keys().hasOnly(['requestNumber', 'unitName', 'requesterUid', 'requesterName', 'itemId', 'itemCode', 'itemName', 'quantity', 'unit', 'priority', 'reason', 'notes', 'status', 'rejectionReason', 'approvedByName', 'createdAt', 'updatedAt'])
+        && isReqStr(d, 'requestNumber', 4, 40)
+        && isReqStr(d, 'unitName', 1, 80)
+        && isValidId(d.requesterUid)
+        && isReqStr(d, 'requesterName', 1, 120)
+        && isValidId(d.itemId)
+        && isReqStr(d, 'itemCode', 1, 40)
+        && isReqStr(d, 'itemName', 1, 120)
+        && d.quantity is number && d.quantity > 0
+        && isReqStr(d, 'unit', 1, 32)
+        && d.priority in ['Rendah', 'Normal', 'Tinggi', 'Mendesak']
+        && isReqStr(d, 'reason', 2, 300)
+        && isOptStr(d, 'notes', 300)
+        && d.status in ['Draft', 'Menunggu Persetujuan', 'Disetujui', 'Ditolak', 'Diproses Gudang', 'Siap Didistribusikan', 'Sudah Diterima', 'Selesai']
+        && isOptStr(d, 'rejectionReason', 300)
+        && isOptStr(d, 'approvedByName', 120)
+        && d.createdAt is timestamp
+        && d.updatedAt is timestamp;
+    }
+
+    function isValidPurchaseOrder(d) {
+      return d.keys().hasAll(['poNumber', 'supplierName', 'itemId', 'itemCode', 'itemName', 'orderedQty', 'receivedQty', 'unit', 'unitPrice', 'totalCost', 'status', 'requestedByUid', 'requestedByName', 'createdAt', 'updatedAt'])
+        && d.keys().hasOnly(['poNumber', 'supplierName', 'itemId', 'itemCode', 'itemName', 'orderedQty', 'receivedQty', 'unit', 'unitPrice', 'totalCost', 'status', 'notes', 'requestedByUid', 'requestedByName', 'approvedByName', 'receivedCondition', 'createdAt', 'updatedAt'])
+        && isReqStr(d, 'poNumber', 4, 40)
+        && isReqStr(d, 'supplierName', 1, 120)
+        && isValidId(d.itemId)
+        && isReqStr(d, 'itemCode', 1, 40)
+        && isReqStr(d, 'itemName', 1, 120)
+        && d.orderedQty is number && d.orderedQty > 0
+        && d.receivedQty is number && d.receivedQty >= 0
+        && isReqStr(d, 'unit', 1, 32)
+        && d.unitPrice is number && d.unitPrice >= 0
+        && d.totalCost is number && d.totalCost >= 0
+        && d.status in ['Draft', 'Menunggu Persetujuan', 'Disetujui', 'Dipesan', 'Diterima Sebagian', 'Diterima Penuh', 'Ditolak']
+        && isOptStr(d, 'notes', 400)
+        && isValidId(d.requestedByUid)
+        && isReqStr(d, 'requestedByName', 1, 120)
+        && isOptStr(d, 'approvedByName', 120)
+        && isOptStr(d, 'receivedCondition', 120)
+        && d.createdAt is timestamp
+        && d.updatedAt is timestamp;
+    }
+
+    function isValidComplaint(d) {
+      return d.keys().hasAll(['ticketNumber', 'packageNumber', 'reporterUid', 'reporterName', 'category', 'description', 'status', 'createdAt', 'updatedAt'])
+        && d.keys().hasOnly(['ticketNumber', 'packageNumber', 'reporterUid', 'reporterName', 'category', 'description', 'status', 'responseNote', 'handledByName', 'createdAt', 'updatedAt'])
+        && isReqStr(d, 'ticketNumber', 4, 40)
+        && isReqStr(d, 'packageNumber', 1, 40)
+        && isValidId(d.reporterUid)
+        && isReqStr(d, 'reporterName', 1, 120)
+        && d.category in ['Paket hilang', 'Paket tertukar', 'Paket rusak', 'Isi paket tidak sesuai', 'Paket belum diterima', 'Paket terlambat', 'Kesalahan distribusi', 'Keluhan lainnya']
+        && isReqStr(d, 'description', 4, 600)
+        && d.status in ['Pengaduan Baru', 'Sedang Ditinjau', 'Dalam Penanganan', 'Selesai', 'Ditolak']
+        && isOptStr(d, 'responseNote', 500)
+        && isOptStr(d, 'handledByName', 120)
+        && d.createdAt is timestamp
+        && d.updatedAt is timestamp;
+    }
+
+    function isValidNotification(d) {
+      return d.keys().hasAll(['recipientUid', 'title', 'message', 'type', 'isRead', 'whatsappStatus', 'createdAt'])
+        && d.keys().hasOnly(['recipientUid', 'title', 'message', 'type', 'referenceId', 'isRead', 'whatsappStatus', 'createdAt'])
+        && isReqStr(d, 'recipientUid', 1, 128)
+        && isReqStr(d, 'title', 1, 120)
+        && isReqStr(d, 'message', 1, 500)
+        && d.type in ['paket', 'logistik', 'pengadaan', 'stok', 'pengaduan']
+        && isOptStr(d, 'referenceId', 80)
+        && d.isRead is bool
+        && d.whatsappStatus in ['disabled_unconfigured', 'internal_only', 'queued']
+        && d.createdAt is timestamp;
+    }
+
+    function isValidPolicy(d) {
+      return d.keys().hasAll([
+        'maxPackageSize', 'maxPackagesPerWeek', 'receivingHours', 'pickupSchedule', 'maxStorageDays',
+        'allowedItems', 'prohibitedItems', 'unknownPackageProcedure', 'damagedPackageProcedure',
+        'perishableProcedure', 'unclaimedProcedure', 'whatsappConfigured', 'updatedByName', 'updatedAt'
+      ])
+        && d.keys().hasOnly([
+          'maxPackageSize', 'maxPackagesPerWeek', 'receivingHours', 'pickupSchedule', 'maxStorageDays',
+          'allowedItems', 'prohibitedItems', 'unknownPackageProcedure', 'damagedPackageProcedure',
+          'perishableProcedure', 'unclaimedProcedure', 'whatsappConfigured', 'updatedByName', 'updatedAt'
+        ])
+        && isReqStr(d, 'maxPackageSize', 1, 120)
+        && d.maxPackagesPerWeek is number && d.maxPackagesPerWeek >= 0
+        && isReqStr(d, 'receivingHours', 1, 120)
+        && isReqStr(d, 'pickupSchedule', 1, 160)
+        && d.maxStorageDays is number && d.maxStorageDays >= 1
+        && isReqStr(d, 'allowedItems', 0, 600)
+        && isReqStr(d, 'prohibitedItems', 0, 600)
+        && isReqStr(d, 'unknownPackageProcedure', 0, 500)
+        && isReqStr(d, 'damagedPackageProcedure', 0, 500)
+        && isReqStr(d, 'perishableProcedure', 0, 500)
+        && isReqStr(d, 'unclaimedProcedure', 0, 500)
+        && d.whatsappConfigured is bool
+        && isReqStr(d, 'updatedByName', 1, 120)
+        && d.updatedAt is timestamp;
+    }
+
+    function isValidAuditLog(d) {
+      return d.keys().hasAll(['actorUid', 'actorName', 'actorRole', 'action', 'module', 'targetId', 'summary', 'createdAt'])
+        && d.keys().hasOnly(['actorUid', 'actorName', 'actorRole', 'action', 'module', 'targetId', 'summary', 'createdAt'])
+        && isValidId(d.actorUid)
+        && isReqStr(d, 'actorName', 1, 120)
+        && isReqStr(d, 'actorRole', 1, 40)
+        && isReqStr(d, 'action', 1, 80)
+        && isReqStr(d, 'module', 1, 60)
+        && isReqStr(d, 'targetId', 1, 128)
+        && isReqStr(d, 'summary', 1, 300)
+        && d.createdAt is timestamp;
+    }
+
+    function isValidRoleInvite(d) {
+      return d.keys().hasAll(['email', 'fullName', 'role', 'updatedByName', 'createdAt', 'updatedAt'])
+        && d.keys().hasOnly(['email', 'fullName', 'role', 'note', 'updatedByName', 'createdAt', 'updatedAt'])
+        && isReqStr(d, 'email', 5, 160)
+        && isReqStr(d, 'fullName', 2, 120)
+        && d.role in ['super_admin', 'petugas_paket', 'petugas_gudang', 'kurir', 'pengurus_asrama', 'santri_ortu', 'pimpinan']
+        && isOptStr(d, 'note', 240)
+        && isReqStr(d, 'updatedByName', 1, 120)
+        && d.createdAt is timestamp
+        && d.updatedAt is timestamp;
+    }
+
+    function myInvitePath() {
+      return /databases/$(database)/documents/roleInvites/$(request.auth.token.email.lower().replace('[^a-z0-9]', '_'));
+    }
+
+    // Startup connection test sentinel
+    match /test/connection {
+      allow get: if true;
+    }
+
+    // Meta seed sentinel
+    match /meta/{docId} {
+      allow get: if isSignedIn() && isValidId(docId);
+      allow create, update: if isSuperAdmin() && isValidId(docId);
+      allow delete: if false;
+    }
+
+    // Admins lookup (read-only by self/admin)
+    match /admins/{uid} {
+      allow get: if isSignedIn() && isValidId(uid) && (request.auth.uid == uid || isSuperAdmin());
+      allow list: if isSuperAdmin();
+      allow write: if isBootstrappedAdmin();
+    }
+
+    // Pre-provisioned role invites (verified email -> role mapping controlled strictly by Super Admin)
+    match /roleInvites/{inviteId} {
+      allow get: if isSignedIn() && isValidId(inviteId) && (
+        isSuperAdmin() || request.auth.token.email.lower().replace('[^a-z0-9]', '_') == inviteId
+      );
+      allow list: if isSuperAdmin();
+      allow create, update: if isSuperAdmin() && isValidId(inviteId) && isValidRoleInvite(incoming())
+        && incoming().createdAt is timestamp
+        && incoming().updatedAt == request.time;
+      allow delete: if isSuperAdmin() && isValidId(inviteId);
+    }
+
+    // Users (PII strictly isolated)
+    match /users/{uid} {
+      allow get: if isSignedIn() && isValidId(uid) && (request.auth.uid == uid || isSuperAdmin());
+      allow list: if isSuperAdmin();
+      allow create: if isSignedIn() && isValidId(uid) && isValidUser(incoming())
+        && incoming().uid == uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (
+          isSuperAdmin()
+          || (request.auth.uid == uid && incoming().isActive == true && incoming().role == 'santri_ortu')
+          || (
+            request.auth.uid == uid
+            && incoming().isActive == true
+            && exists(myInvitePath())
+            && get(myInvitePath()).data.role == incoming().role
+          )
+        );
+      allow update: if isSignedIn() && isValidId(uid) && isValidUser(incoming())
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          (isSuperAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['fullName', 'phone', 'role', 'dormitoryId', 'unitId', 'isActive', 'updatedAt']))
+          || (request.auth.uid == uid && incoming().diff(existing()).affectedKeys().hasOnly(['fullName', 'phone', 'updatedAt']))
+        );
+      allow delete: if false;
+    }
+
+    // Students (PII parentPhone protected)
+    match /students/{studentId} {
+      allow get: if isSignedIn() && isValidId(studentId) && (isStaff() || existing().ownerUid == request.auth.uid);
+      allow list: if isStaff() || (isSignedIn() && resource.data.ownerUid == request.auth.uid);
+      allow create: if isSignedIn() && isValidId(studentId) && isValidStudent(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (isSuperAdmin() || (hasUserDoc() && myRole() in ['petugas_paket', 'pengurus_asrama']));
+      allow update: if isSignedIn() && isValidId(studentId) && isValidStudent(incoming())
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['nis', 'fullName', 'gender', 'grade', 'dormitoryId', 'dormitoryName', 'roomId', 'roomName', 'parentName', 'parentPhone', 'ownerUid', 'status', 'updatedAt'])
+        && (isSuperAdmin() || (hasUserDoc() && myRole() in ['petugas_paket', 'pengurus_asrama']));
+      allow delete: if false;
+    }
+
+    // Master reference collections
+    match /dormitories/{id} {
+      allow get: if isSignedIn() && isValidId(id);
+      allow list: if isSignedIn() && resource.data.isActive in [true, false];
+      allow create: if isSuperAdmin() && isValidId(id) && isValidMasterRef(incoming()) && incoming().createdAt == request.time;
+      allow update: if isSuperAdmin() && isValidId(id) && isValidMasterRef(incoming()) && incoming().createdAt == existing().createdAt && incoming().diff(existing()).affectedKeys().hasOnly(['code', 'name', 'description', 'isActive', 'meta1', 'meta2', 'meta3']);
+      allow delete: if isSuperAdmin() && isValidId(id);
+    }
+    match /rooms/{id} {
+      allow get: if isSignedIn() && isValidId(id);
+      allow list: if isSignedIn() && resource.data.isActive in [true, false];
+      allow create: if isSuperAdmin() && isValidId(id) && isValidMasterRef(incoming()) && incoming().createdAt == request.time;
+      allow update: if isSuperAdmin() && isValidId(id) && isValidMasterRef(incoming()) && incoming().createdAt == existing().createdAt && incoming().diff(existing()).affectedKeys().hasOnly(['code', 'name', 'description', 'isActive', 'meta1', 'meta2', 'meta3']);
+      allow delete: if isSuperAdmin() && isValidId(id);
+    }
+    match /units/{id} {
+      allow get: if isSignedIn() && isValidId(id);
+      allow list: if isSignedIn() && resource.data.isActive in [true, false];
+      allow create: if isSuperAdmin() && isValidId(id) && isValidMasterRef(incoming()) && incoming().createdAt == request.time;
+      allow update: if isSuperAdmin() && isValidId(id) && isValidMasterRef(incoming()) && incoming().createdAt == existing().createdAt && incoming().diff(existing()).affectedKeys().hasOnly(['code', 'name', 'description', 'isActive', 'meta1', 'meta2', 'meta3']);
+      allow delete: if isSuperAdmin() && isValidId(id);
+    }
+    match /couriers/{id} {
+      allow get: if isSignedIn() && isValidId(id);
+      allow list: if isSignedIn() && resource.data.isActive in [true, false];
+      allow create: if (isSuperAdmin() || (hasUserDoc() && myRole() == 'petugas_paket')) && isValidId(id) && isValidMasterRef(incoming()) && incoming().createdAt == request.time;
+      allow update: if isSuperAdmin() && isValidId(id) && isValidMasterRef(incoming()) && incoming().createdAt == existing().createdAt && incoming().diff(existing()).affectedKeys().hasOnly(['code', 'name', 'description', 'isActive', 'meta1', 'meta2', 'meta3']);
+      allow delete: if isSuperAdmin() && isValidId(id);
+    }
+    match /storageLocations/{id} {
+      allow get: if isSignedIn() && isValidId(id);
+      allow list: if isStaff() && resource.data.isActive in [true, false];
+      allow create: if (isSuperAdmin() || isWarehouseStaff() || (hasUserDoc() && myRole() == 'petugas_paket')) && isValidId(id) && isValidMasterRef(incoming()) && incoming().createdAt == request.time;
+      allow update: if (isSuperAdmin() || isWarehouseStaff()) && isValidId(id) && isValidMasterRef(incoming()) && incoming().createdAt == existing().createdAt && incoming().diff(existing()).affectedKeys().hasOnly(['code', 'name', 'description', 'isActive', 'meta1', 'meta2', 'meta3']);
+      allow delete: if isSuperAdmin() && isValidId(id);
+    }
+    match /suppliers/{id} {
+      allow get: if isStaff() && isValidId(id);
+      allow list: if isStaff() && resource.data.isActive in [true, false];
+      allow create: if (isSuperAdmin() || isWarehouseStaff()) && isValidId(id) && isValidMasterRef(incoming()) && incoming().createdAt == request.time;
+      allow update: if (isSuperAdmin() || isWarehouseStaff()) && isValidId(id) && isValidMasterRef(incoming()) && incoming().createdAt == existing().createdAt && incoming().diff(existing()).affectedKeys().hasOnly(['code', 'name', 'description', 'isActive', 'meta1', 'meta2', 'meta3']);
+      allow delete: if isSuperAdmin() && isValidId(id);
+    }
+
+    // Packages (santri personal parcels)
+    match /packages/{packageId} {
+      allow get: if isSignedIn() && isValidId(packageId) && (isStaff() || existing().studentOwnerUid == request.auth.uid);
+      allow list: if isStaff() || (isSignedIn() && resource.data.studentOwnerUid == request.auth.uid);
+      allow create: if isSignedIn() && isValidId(packageId) && isValidPackage(incoming())
+        && incoming().receivedByUid == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && incoming().isTerminal == false
+        && exists(/databases/$(database)/documents/students/$(incoming().studentId))
+        && (isSuperAdmin() || (hasUserDoc() && myRole() == 'petugas_paket'));
+      allow update: if isSignedIn() && isValidId(packageId) && isValidPackageUpdate(incoming())
+        && incoming().packageNumber == existing().packageNumber
+        && incoming().qrToken == existing().qrToken
+        && incoming().receivedByUid == existing().receivedByUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'status', 'storageLocationCode', 'condition', 'conditionNotes',
+          'handoverMethod', 'handoverRecipientName', 'handoverByName',
+          'handoverNote', 'handoverAt', 'isTerminal', 'updatedAt'
+        ])
+        && (isSuperAdmin() || (existing().isTerminal == false && isPackageManager()));
+      allow delete: if false;
+
+      // Immutable history subcollection
+      match /history/{historyId} {
+        allow get: if isSignedIn() && isValidId(packageId) && isValidId(historyId)
+          && (isStaff() || get(/databases/$(database)/documents/packages/$(packageId)).data.studentOwnerUid == request.auth.uid);
+        allow list: if isStaff() || (isSignedIn() && get(/databases/$(database)/documents/packages/$(packageId)).data.studentOwnerUid == request.auth.uid);
+        allow create: if isSignedIn() && isValidId(packageId) && isValidId(historyId) && isValidHistory(incoming())
+          && incoming().actorUid == request.auth.uid
+          && incoming().createdAt == request.time
+          && isPackageManager();
+        allow update, delete: if false;
+      }
+    }
+
+    // Outgoing packages
+    match /outgoingPackages/{id} {
+      allow get: if isStaff() && isValidId(id);
+      allow list: if isStaff() && resource.data.shippingCost >= 0;
+      allow create: if isSignedIn() && isValidId(id) && isValidOutgoing(incoming())
+        && incoming().createdByUid == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && isPackageManager();
+      allow update: if isSignedIn() && isValidId(id) && isValidOutgoing(incoming())
+        && incoming().packageNumber == existing().packageNumber
+        && incoming().createdByUid == existing().createdByUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['trackingNumber', 'courierName', 'shippingCost', 'status', 'note', 'officerName', 'updatedAt'])
+        && (isPackageManager() || isApprover());
+      allow delete: if false;
+    }
+
+    // Inventory items (operational logistics, separate from personal parcels)
+    match /inventoryItems/{itemId} {
+      allow get: if isStaff() && isValidId(itemId);
+      allow list: if isStaff() && resource.data.stockQty >= 0;
+      allow create: if isSignedIn() && isValidId(itemId) && isValidInventoryItem(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && isWarehouseStaff();
+      allow update: if isSignedIn() && isValidId(itemId) && isValidInventoryItem(incoming())
+        && incoming().code == existing().code
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'category', 'unit', 'stockQty', 'minStock', 'warehouseLocationCode', 'unitPrice', 'supplierName', 'status', 'updatedAt'])
+        && isWarehouseStaff();
+      allow delete: if false;
+    }
+
+    // Immutable inventory transactions ledger
+    match /inventoryTransactions/{txId} {
+      allow get: if isStaff() && isValidId(txId);
+      allow list: if isStaff() && resource.data.qtyBefore >= 0;
+      allow create: if isSignedIn() && isValidId(txId) && isValidInventoryTx(incoming())
+        && incoming().actorUid == request.auth.uid
+        && incoming().createdAt == request.time
+        && existsAfter(/databases/$(database)/documents/inventoryItems/$(incoming().itemId))
+        && isWarehouseStaff();
+      allow update, delete: if false;
+    }
+
+    // Distribution requests antarunit
+    match /distributionRequests/{reqId} {
+      allow get: if isStaff() && isValidId(reqId);
+      allow list: if isStaff() && resource.data.quantity > 0;
+      allow create: if isSignedIn() && isValidId(reqId) && isValidDistRequest(incoming())
+        && incoming().requesterUid == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (isSuperAdmin() || (hasUserDoc() && myRole() in ['pengurus_asrama', 'petugas_gudang', 'petugas_paket', 'pimpinan']));
+      allow update: if isSignedIn() && isValidId(reqId) && isValidDistRequest(incoming())
+        && incoming().requestNumber == existing().requestNumber
+        && incoming().requesterUid == existing().requesterUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isSuperAdmin()
+          || (isApprover() && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'rejectionReason', 'approvedByName', 'notes', 'updatedAt']))
+          || (isWarehouseStaff() && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'notes', 'updatedAt']))
+          || (existing().requesterUid == request.auth.uid && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'notes', 'updatedAt']))
+        );
+      allow delete: if false;
+    }
+
+    // Purchase orders
+    match /purchaseOrders/{poId} {
+      allow get: if isStaff() && isValidId(poId);
+      allow list: if isStaff() && resource.data.orderedQty > 0;
+      allow create: if isSignedIn() && isValidId(poId) && isValidPurchaseOrder(incoming())
+        && incoming().requestedByUid == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (isWarehouseStaff() || isApprover());
+      allow update: if isSignedIn() && isValidId(poId) && isValidPurchaseOrder(incoming())
+        && incoming().poNumber == existing().poNumber
+        && incoming().requestedByUid == existing().requestedByUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isSuperAdmin()
+          || (isApprover() && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'approvedByName', 'notes', 'updatedAt']))
+          || (isWarehouseStaff() && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'receivedQty', 'receivedCondition', 'notes', 'updatedAt']))
+        );
+      allow delete: if false;
+    }
+
+    // Complaints
+    match /complaints/{complaintId} {
+      allow get: if isSignedIn() && isValidId(complaintId) && (isStaff() || existing().reporterUid == request.auth.uid);
+      allow list: if isStaff() || (isSignedIn() && resource.data.reporterUid == request.auth.uid);
+      allow create: if isSignedIn() && isValidId(complaintId) && isValidComplaint(incoming())
+        && incoming().reporterUid == request.auth.uid
+        && incoming().status == 'Pengaduan Baru'
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isSignedIn() && isValidId(complaintId) && isValidComplaint(incoming())
+        && incoming().ticketNumber == existing().ticketNumber
+        && incoming().reporterUid == existing().reporterUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'responseNote', 'handledByName', 'updatedAt'])
+        && (isPackageManager() || isApprover());
+      allow delete: if false;
+    }
+
+    // Notifications
+    match /notifications/{notifId} {
+      allow get: if isSignedIn() && isValidId(notifId) && (isSuperAdmin() || existing().recipientUid == request.auth.uid || (isStaff() && existing().recipientUid == 'broadcast_staff'));
+      allow list: if isSuperAdmin() || (isSignedIn() && resource.data.recipientUid == request.auth.uid) || (isStaff() && resource.data.recipientUid == 'broadcast_staff');
+      allow create: if isSignedIn() && isValidId(notifId) && isValidNotification(incoming())
+        && incoming().createdAt == request.time
+        && (isStaff() || incoming().recipientUid == request.auth.uid);
+      allow update: if isSignedIn() && isValidId(notifId) && isValidNotification(incoming())
+        && incoming().createdAt == existing().createdAt
+        && incoming().recipientUid == existing().recipientUid
+        && incoming().diff(existing()).affectedKeys().hasOnly(['isRead'])
+        && (isSuperAdmin() || existing().recipientUid == request.auth.uid || (isStaff() && existing().recipientUid == 'broadcast_staff'));
+      allow delete: if false;
+    }
+
+    // System policies
+    match /policies/{policyId} {
+      allow get: if isSignedIn() && isValidId(policyId);
+      allow list: if isSignedIn() && resource.data.maxStorageDays >= 1;
+      allow create, update: if isSignedIn() && isValidId(policyId) && isValidPolicy(incoming())
+        && incoming().updatedAt == request.time
+        && (isSuperAdmin() || isApprover());
+      allow delete: if false;
+    }
+
+    // Immutable audit logs
+    match /auditLogs/{logId} {
+      allow get: if (isSuperAdmin() || isApprover()) && isValidId(logId);
+      allow list: if (isSuperAdmin() || isApprover()) && resource.data.module != '';
+      allow create: if isSignedIn() && isValidId(logId) && isValidAuditLog(incoming())
+        && incoming().actorUid == request.auth.uid
+        && incoming().createdAt == request.time;
+      allow update, delete: if false;
+    }
+  }
+}

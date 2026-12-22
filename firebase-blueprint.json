@@ -1,0 +1,386 @@
+{
+  "entities": {
+    "User": {
+      "title": "User",
+      "description": "Akun pengguna SIMLOG dengan peran berbasis RBAC dan isolasi data pribadi.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "format": "email", "maxLength": 160 },
+        "fullName": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "phone": { "type": "string", "maxLength": 32 },
+        "role": {
+          "type": "string",
+          "enum": ["super_admin", "petugas_paket", "petugas_gudang", "kurir", "pengurus_asrama", "santri_ortu", "pimpinan"]
+        },
+        "dormitoryId": { "type": "string", "maxLength": 128 },
+        "unitId": { "type": "string", "maxLength": 128 },
+        "isActive": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "fullName", "role", "isActive", "createdAt", "updatedAt"]
+    },
+    "Student": {
+      "title": "Student",
+      "description": "Data santri sebagai referensi penerima paket.",
+      "type": "object",
+      "properties": {
+        "nis": { "type": "string", "minLength": 2, "maxLength": 32 },
+        "fullName": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "gender": { "type": "string", "enum": ["Putra", "Putri"] },
+        "grade": { "type": "string", "maxLength": 64 },
+        "dormitoryId": { "type": "string", "maxLength": 128 },
+        "dormitoryName": { "type": "string", "maxLength": 80 },
+        "roomId": { "type": "string", "maxLength": 128 },
+        "roomName": { "type": "string", "maxLength": 80 },
+        "parentName": { "type": "string", "maxLength": 120 },
+        "parentPhone": { "type": "string", "maxLength": 32 },
+        "ownerUid": { "type": "string", "maxLength": 128 },
+        "status": { "type": "string", "enum": ["Aktif", "Cuti", "Alumni", "Arsip"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["nis", "fullName", "gender", "grade", "dormitoryName", "roomName", "parentName", "parentPhone", "status", "createdAt", "updatedAt"]
+    },
+    "MasterRef": {
+      "title": "MasterRef",
+      "description": "Referensi data master (asrama, kamar, unit, ekspedisi, lokasi penyimpanan, supplier).",
+      "type": "object",
+      "properties": {
+        "code": { "type": "string", "minLength": 1, "maxLength": 48 },
+        "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "description": { "type": "string", "maxLength": 300 },
+        "isActive": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["code", "name", "isActive", "createdAt"]
+    },
+    "Package": {
+      "title": "Package",
+      "description": "Paket masuk santri dengan nomor paket unik, QR token tanpa PII, lokasi rak, dan status pelacakan.",
+      "type": "object",
+      "properties": {
+        "packageNumber": { "type": "string", "maxLength": 40 },
+        "qrToken": { "type": "string", "maxLength": 80 },
+        "trackingNumber": { "type": "string", "maxLength": 80 },
+        "courierName": { "type": "string", "maxLength": 80 },
+        "senderName": { "type": "string", "maxLength": 120 },
+        "senderPhone": { "type": "string", "maxLength": 32 },
+        "studentId": { "type": "string", "maxLength": 128 },
+        "studentNis": { "type": "string", "maxLength": 32 },
+        "studentName": { "type": "string", "maxLength": 120 },
+        "studentOwnerUid": { "type": "string", "maxLength": 128 },
+        "dormitoryName": { "type": "string", "maxLength": 80 },
+        "roomName": { "type": "string", "maxLength": 80 },
+        "packageType": { "type": "string", "maxLength": 80 },
+        "contentsNote": { "type": "string", "maxLength": 400 },
+        "condition": {
+          "type": "string",
+          "enum": ["Baik", "Kemasan Rusak", "Kemasan Terbuka", "Basah", "Penyok", "Memerlukan Pemeriksaan", "Kondisi Lainnya"]
+        },
+        "conditionNotes": { "type": "string", "maxLength": 400 },
+        "storageLocationCode": { "type": "string", "maxLength": 48 },
+        "status": {
+          "type": "string",
+          "enum": [
+            "Paket Diterima",
+            "Menunggu Identifikasi",
+            "Terverifikasi",
+            "Disimpan di Gudang Paket",
+            "Menunggu Pengambilan",
+            "Siap Diserahkan",
+            "Sedang Didistribusikan",
+            "Diterima Santri",
+            "Paket Selesai",
+            "Paket Bermasalah",
+            "Paket Ditolak",
+            "Paket Dikembalikan",
+            "Paket Tidak Diketahui Penerimanya"
+          ]
+        },
+        "pickupPin": { "type": "string", "maxLength": 12 },
+        "receivedByUid": { "type": "string", "maxLength": 128 },
+        "receivedByName": { "type": "string", "maxLength": 120 },
+        "receivedAt": { "type": "string", "format": "date-time" },
+        "handoverMethod": { "type": "string", "maxLength": 80 },
+        "handoverRecipientName": { "type": "string", "maxLength": 120 },
+        "handoverByName": { "type": "string", "maxLength": 120 },
+        "handoverNote": { "type": "string", "maxLength": 300 },
+        "handoverAt": { "type": "string", "format": "date-time" },
+        "isTerminal": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "packageNumber", "qrToken", "trackingNumber", "courierName", "senderName",
+        "studentId", "studentNis", "studentName", "dormitoryName", "roomName",
+        "packageType", "condition", "storageLocationCode", "status", "pickupPin",
+        "receivedByUid", "receivedByName", "receivedAt", "isTerminal", "createdAt", "updatedAt"
+      ]
+    },
+    "PackageHistory": {
+      "title": "PackageHistory",
+      "description": "Riwayat perpindahan status dan lokasi penyimpanan paket (immutable).",
+      "type": "object",
+      "properties": {
+        "previousStatus": { "type": "string", "maxLength": 64 },
+        "newStatus": { "type": "string", "maxLength": 64 },
+        "actionType": { "type": "string", "maxLength": 64 },
+        "locationCode": { "type": "string", "maxLength": 48 },
+        "note": { "type": "string", "maxLength": 400 },
+        "actorUid": { "type": "string", "maxLength": 128 },
+        "actorName": { "type": "string", "maxLength": 120 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["previousStatus", "newStatus", "actionType", "locationCode", "note", "actorUid", "actorName", "createdAt"]
+    },
+    "OutgoingPackage": {
+      "title": "OutgoingPackage",
+      "description": "Paket keluar yang dikirim dari pesantren.",
+      "type": "object",
+      "properties": {
+        "packageNumber": { "type": "string", "maxLength": 40 },
+        "senderName": { "type": "string", "maxLength": 120 },
+        "recipientName": { "type": "string", "maxLength": 120 },
+        "destinationAddress": { "type": "string", "maxLength": 300 },
+        "recipientPhone": { "type": "string", "maxLength": 32 },
+        "courierName": { "type": "string", "maxLength": 80 },
+        "trackingNumber": { "type": "string", "maxLength": 80 },
+        "category": { "type": "string", "maxLength": 80 },
+        "shippingDate": { "type": "string", "maxLength": 32 },
+        "shippingCost": { "type": "number" },
+        "status": {
+          "type": "string",
+          "enum": ["Draft", "Menunggu Persetujuan", "Siap Dikirim", "Dalam Pengiriman", "Diterima", "Gagal Dikirim", "Dibatalkan"]
+        },
+        "officerName": { "type": "string", "maxLength": 120 },
+        "note": { "type": "string", "maxLength": 400 },
+        "createdByUid": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "packageNumber", "senderName", "recipientName", "destinationAddress", "recipientPhone",
+        "courierName", "trackingNumber", "category", "shippingDate", "shippingCost",
+        "status", "officerName", "createdByUid", "createdAt", "updatedAt"
+      ]
+    },
+    "InventoryItem": {
+      "title": "InventoryItem",
+      "description": "Barang inventaris logistik operasional pesantren (terpisah dari paket pribadi santri).",
+      "type": "object",
+      "properties": {
+        "code": { "type": "string", "maxLength": 40 },
+        "name": { "type": "string", "maxLength": 120 },
+        "category": { "type": "string", "maxLength": 80 },
+        "unit": { "type": "string", "maxLength": 32 },
+        "stockQty": { "type": "number" },
+        "minStock": { "type": "number" },
+        "warehouseLocationCode": { "type": "string", "maxLength": 48 },
+        "unitPrice": { "type": "number" },
+        "supplierName": { "type": "string", "maxLength": 120 },
+        "status": { "type": "string", "enum": ["Aktif", "Nonaktif"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["code", "name", "category", "unit", "stockQty", "minStock", "warehouseLocationCode", "unitPrice", "supplierName", "status", "createdAt", "updatedAt"]
+    },
+    "InventoryTransaction": {
+      "title": "InventoryTransaction",
+      "description": "Ledger mutasi stok gudang yang tidak dapat diubah.",
+      "type": "object",
+      "properties": {
+        "itemId": { "type": "string", "maxLength": 128 },
+        "itemCode": { "type": "string", "maxLength": 40 },
+        "itemName": { "type": "string", "maxLength": 120 },
+        "type": { "type": "string", "enum": ["MASUK", "KELUAR", "TRANSFER", "PENYESUAIAN", "OPNAME"] },
+        "qtyDelta": { "type": "number" },
+        "qtyBefore": { "type": "number" },
+        "qtyAfter": { "type": "number" },
+        "referenceCode": { "type": "string", "maxLength": 64 },
+        "note": { "type": "string", "maxLength": 300 },
+        "actorUid": { "type": "string", "maxLength": 128 },
+        "actorName": { "type": "string", "maxLength": 120 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["itemId", "itemCode", "itemName", "type", "qtyDelta", "qtyBefore", "qtyAfter", "referenceCode", "note", "actorUid", "actorName", "createdAt"]
+    },
+    "DistributionRequest": {
+      "title": "DistributionRequest",
+      "description": "Permintaan barang logistik antarunit pesantren.",
+      "type": "object",
+      "properties": {
+        "requestNumber": { "type": "string", "maxLength": 40 },
+        "unitName": { "type": "string", "maxLength": 80 },
+        "requesterUid": { "type": "string", "maxLength": 128 },
+        "requesterName": { "type": "string", "maxLength": 120 },
+        "itemId": { "type": "string", "maxLength": 128 },
+        "itemCode": { "type": "string", "maxLength": 40 },
+        "itemName": { "type": "string", "maxLength": 120 },
+        "quantity": { "type": "number" },
+        "unit": { "type": "string", "maxLength": 32 },
+        "priority": { "type": "string", "enum": ["Rendah", "Normal", "Tinggi", "Mendesak"] },
+        "reason": { "type": "string", "maxLength": 300 },
+        "notes": { "type": "string", "maxLength": 300 },
+        "status": {
+          "type": "string",
+          "enum": ["Draft", "Menunggu Persetujuan", "Disetujui", "Ditolak", "Diproses Gudang", "Siap Didistribusikan", "Sudah Diterima", "Selesai"]
+        },
+        "rejectionReason": { "type": "string", "maxLength": 300 },
+        "approvedByName": { "type": "string", "maxLength": 120 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["requestNumber", "unitName", "requesterUid", "requesterName", "itemId", "itemCode", "itemName", "quantity", "unit", "priority", "reason", "status", "createdAt", "updatedAt"]
+    },
+    "PurchaseOrder": {
+      "title": "PurchaseOrder",
+      "description": "Pesanan pembelian pengadaan barang logistik.",
+      "type": "object",
+      "properties": {
+        "poNumber": { "type": "string", "maxLength": 40 },
+        "supplierName": { "type": "string", "maxLength": 120 },
+        "itemId": { "type": "string", "maxLength": 128 },
+        "itemCode": { "type": "string", "maxLength": 40 },
+        "itemName": { "type": "string", "maxLength": 120 },
+        "orderedQty": { "type": "number" },
+        "receivedQty": { "type": "number" },
+        "unit": { "type": "string", "maxLength": 32 },
+        "unitPrice": { "type": "number" },
+        "totalCost": { "type": "number" },
+        "status": {
+          "type": "string",
+          "enum": ["Draft", "Menunggu Persetujuan", "Disetujui", "Dipesan", "Diterima Sebagian", "Diterima Penuh", "Ditolak"]
+        },
+        "notes": { "type": "string", "maxLength": 400 },
+        "requestedByUid": { "type": "string", "maxLength": 128 },
+        "requestedByName": { "type": "string", "maxLength": 120 },
+        "approvedByName": { "type": "string", "maxLength": 120 },
+        "receivedCondition": { "type": "string", "maxLength": 120 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["poNumber", "supplierName", "itemId", "itemCode", "itemName", "orderedQty", "receivedQty", "unit", "unitPrice", "totalCost", "status", "requestedByUid", "requestedByName", "createdAt", "updatedAt"]
+    },
+    "Complaint": {
+      "title": "Complaint",
+      "description": "Pengaduan paket atau layanan logistik beserta histori penanganan.",
+      "type": "object",
+      "properties": {
+        "ticketNumber": { "type": "string", "maxLength": 40 },
+        "packageNumber": { "type": "string", "maxLength": 40 },
+        "reporterUid": { "type": "string", "maxLength": 128 },
+        "reporterName": { "type": "string", "maxLength": 120 },
+        "category": {
+          "type": "string",
+          "enum": ["Paket hilang", "Paket tertukar", "Paket rusak", "Isi paket tidak sesuai", "Paket belum diterima", "Paket terlambat", "Kesalahan distribusi", "Keluhan lainnya"]
+        },
+        "description": { "type": "string", "maxLength": 600 },
+        "status": {
+          "type": "string",
+          "enum": ["Pengaduan Baru", "Sedang Ditinjau", "Dalam Penanganan", "Selesai", "Ditolak"]
+        },
+        "responseNote": { "type": "string", "maxLength": 500 },
+        "handledByName": { "type": "string", "maxLength": 120 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ticketNumber", "packageNumber", "reporterUid", "reporterName", "category", "description", "status", "createdAt", "updatedAt"]
+    },
+    "Notification": {
+      "title": "Notification",
+      "description": "Notifikasi internal aplikasi dengan status WhatsApp opsional.",
+      "type": "object",
+      "properties": {
+        "recipientUid": { "type": "string", "maxLength": 128 },
+        "title": { "type": "string", "maxLength": 120 },
+        "message": { "type": "string", "maxLength": 500 },
+        "type": { "type": "string", "enum": ["paket", "logistik", "pengadaan", "stok", "pengaduan"] },
+        "referenceId": { "type": "string", "maxLength": 80 },
+        "isRead": { "type": "boolean" },
+        "whatsappStatus": { "type": "string", "enum": ["disabled_unconfigured", "internal_only", "queued"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["recipientUid", "title", "message", "type", "isRead", "whatsappStatus", "createdAt"]
+    },
+    "Policy": {
+      "title": "Policy",
+      "description": "Aturan paket pesantren dan konfigurasi operasional.",
+      "type": "object",
+      "properties": {
+        "maxPackageSize": { "type": "string", "maxLength": 120 },
+        "maxPackagesPerWeek": { "type": "number" },
+        "receivingHours": { "type": "string", "maxLength": 120 },
+        "pickupSchedule": { "type": "string", "maxLength": 160 },
+        "maxStorageDays": { "type": "number" },
+        "allowedItems": { "type": "string", "maxLength": 600 },
+        "prohibitedItems": { "type": "string", "maxLength": 600 },
+        "unknownPackageProcedure": { "type": "string", "maxLength": 500 },
+        "damagedPackageProcedure": { "type": "string", "maxLength": 500 },
+        "perishableProcedure": { "type": "string", "maxLength": 500 },
+        "unclaimedProcedure": { "type": "string", "maxLength": 500 },
+        "whatsappConfigured": { "type": "boolean" },
+        "updatedByName": { "type": "string", "maxLength": 120 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["maxPackageSize", "maxPackagesPerWeek", "receivingHours", "pickupSchedule", "maxStorageDays", "allowedItems", "prohibitedItems", "unknownPackageProcedure", "damagedPackageProcedure", "perishableProcedure", "unclaimedProcedure", "whatsappConfigured", "updatedByName", "updatedAt"]
+    },
+    "AuditLog": {
+      "title": "AuditLog",
+      "description": "Catatan audit aktivitas penting sistem (immutable).",
+      "type": "object",
+      "properties": {
+        "actorUid": { "type": "string", "maxLength": 128 },
+        "actorName": { "type": "string", "maxLength": 120 },
+        "actorRole": { "type": "string", "maxLength": 40 },
+        "action": { "type": "string", "maxLength": 80 },
+        "module": { "type": "string", "maxLength": 60 },
+        "targetId": { "type": "string", "maxLength": 128 },
+        "summary": { "type": "string", "maxLength": 300 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["actorUid", "actorName", "actorRole", "action", "module", "targetId", "summary", "createdAt"]
+    },
+    "RoleInvite": {
+      "title": "RoleInvite",
+      "description": "Pemetaan pra-daftar email terverifikasi ke role RBAC oleh Super Admin.",
+      "type": "object",
+      "properties": {
+        "email": { "type": "string", "format": "email", "minLength": 5, "maxLength": 160 },
+        "fullName": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "role": {
+          "type": "string",
+          "enum": ["super_admin", "petugas_paket", "petugas_gudang", "kurir", "pengurus_asrama", "santri_ortu", "pimpinan"]
+        },
+        "note": { "type": "string", "maxLength": 240 },
+        "updatedByName": { "type": "string", "maxLength": 120 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["email", "fullName", "role", "updatedByName", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/roleInvites/{inviteId}": { "schema": { "$ref": "#/entities/RoleInvite" }, "description": "Pre-daftar pemetaan email terverifikasi ke role RBAC." },
+    "/users/{uid}": { "schema": { "$ref": "#/entities/User" }, "description": "Profil pengguna dan role RBAC (PII terisolasi)." },
+    "/students/{studentId}": { "schema": { "$ref": "#/entities/Student" }, "description": "Database santri penerima paket." },
+    "/dormitories/{id}": { "schema": { "$ref": "#/entities/MasterRef" }, "description": "Master asrama." },
+    "/rooms/{id}": { "schema": { "$ref": "#/entities/MasterRef" }, "description": "Master kamar." },
+    "/units/{id}": { "schema": { "$ref": "#/entities/MasterRef" }, "description": "Master unit pesantren." },
+    "/couriers/{id}": { "schema": { "$ref": "#/entities/MasterRef" }, "description": "Master ekspedisi." },
+    "/storageLocations/{id}": { "schema": { "$ref": "#/entities/MasterRef" }, "description": "Master kode rak & slot penyimpanan." },
+    "/suppliers/{id}": { "schema": { "$ref": "#/entities/MasterRef" }, "description": "Master supplier pengadaan." },
+    "/packages/{packageId}": { "schema": { "$ref": "#/entities/Package" }, "description": "Paket masuk santri." },
+    "/packages/{packageId}/history/{historyId}": { "schema": { "$ref": "#/entities/PackageHistory" }, "description": "Timeline riwayat status dan lokasi paket." },
+    "/outgoingPackages/{id}": { "schema": { "$ref": "#/entities/OutgoingPackage" }, "description": "Paket keluar pesantren." },
+    "/inventoryItems/{itemId}": { "schema": { "$ref": "#/entities/InventoryItem" }, "description": "Inventaris barang logistik gudang." },
+    "/inventoryTransactions/{txId}": { "schema": { "$ref": "#/entities/InventoryTransaction" }, "description": "Ledger mutasi stok gudang." },
+    "/distributionRequests/{reqId}": { "schema": { "$ref": "#/entities/DistributionRequest" }, "description": "Permintaan barang antarunit." },
+    "/purchaseOrders/{poId}": { "schema": { "$ref": "#/entities/PurchaseOrder" }, "description": "Purchase order pengadaan barang." },
+    "/complaints/{complaintId}": { "schema": { "$ref": "#/entities/Complaint" }, "description": "Pengaduan paket & logistik." },
+    "/notifications/{notifId}": { "schema": { "$ref": "#/entities/Notification" }, "description": "Notifikasi internal aplikasi." },
+    "/policies/{policyId}": { "schema": { "$ref": "#/entities/Policy" }, "description": "Aturan paket & konfigurasi sistem." },
+    "/auditLogs/{logId}": { "schema": { "$ref": "#/entities/AuditLog" }, "description": "Log audit aktivitas penting." }
+  }
+}

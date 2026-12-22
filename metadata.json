@@ -1,0 +1,6 @@
+{
+  "name": "SIMLOG Pesantren",
+  "description": "Sistem Informasi Manajemen Paket dan Logistik Pesantren terintegrasi untuk penerimaan paket santri, QR Code, penyimpanan, distribusi, inventaris gudang, permintaan unit, pengadaan, dan laporan operasional.",
+  "requestFramePermissions": ["camera"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
